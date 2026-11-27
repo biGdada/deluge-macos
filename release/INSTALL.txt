@@ -1,0 +1,44 @@
+Deluge macOS test build
+=======================
+
+This is an ad-hoc signed test build for macOS 15.0 or newer (verified on
+Sequoia 15.x). Use the DMG that matches the target Mac: Deluge-macOS-arm64.dmg
+for Apple Silicon or Deluge-macOS-x86_64.dmg for Intel. It is not Developer ID
+signed or notarized.
+
+Requirements on the test machine
+--------------------------------
+
+No Homebrew installation is required. Python, GTK, GObject introspection, and
+libtorrent are bundled inside Deluge.app.
+
+Install
+-------
+
+1. Mount the matching DMG and copy Deluge.app to /Applications, or anywhere
+   you want to keep it.
+2. Launch it with Finder or:
+
+     open -a /Applications/Deluge.app
+
+If macOS blocks the first launch, right-click Deluge.app and choose Open. Do
+not re-sign with `codesign --deep`; it does not re-sign loose Mach-O files.
+If re-signing is needed, use `release/resign.command` from the build checkout.
+
+Configuration
+-------------
+
+No saved hosts or passwords are included. The app starts in standalone mode
+and stores its config at:
+
+  ~/Library/Application Support/org.deluge.macos/deluge
+
+To connect to a remote daemon, see the "Remote daemon" section in README.md:
+switch to Thin Client, then add the host in Connection Manager.
+
+Plugins
+-------
+
+The app bundles the current built-in GTK UI plugin eggs. The connected daemon
+only supplies the list of enabled plugin names. See the "Plugins" section in
+README.md for details.
