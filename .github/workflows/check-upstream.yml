@@ -1,0 +1,57 @@
+name: Check upstream Deluge tags
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve latest stable upstream tag
+        id: upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="$(
+            gh api repos/deluge-torrent/deluge/tags --paginate --jq '.[].name' \
+              | grep -E '^deluge-[0-9]+\.[0-9]+\.[0-9]+$' \
+              | sed 's/^deluge-//' \
+              | sort -V \
+              | tail -1 \
+              | sed 's/^/deluge-/'
+          )"
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Latest stable upstream tag: $tag"
+
+      - name: Check for existing macOS release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "macos-$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "macos-$TAG already published"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "macos-$TAG not published yet"
+          fi
+
+      - name: Trigger macOS build
+        if: steps.release.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run build-release.yml --repo "$GITHUB_REPOSITORY" -f upstream_tag="$TAG"
+          echo "Triggered build-release.yml for upstream $TAG"

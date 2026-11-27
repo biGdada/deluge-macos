@@ -1,0 +1,126 @@
+name: Build macOS release DMGs
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: 'Upstream Deluge release tag, e.g. 2.2.1'
+        required: true
+        type: string
+  repository_dispatch:
+    types: [build-macos]
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  UPSTREAM_TAG: ${{ inputs.upstream_tag || github.event.client_payload.upstream_tag }}
+  RELEASE_TAG: macos-${{ inputs.upstream_tag || github.event.client_payload.upstream_tag }}
+  MACOSX_MIN: '15.0'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate upstream tag
+        run: |
+          set -euo pipefail
+          test -n "$UPSTREAM_TAG" || { echo 'No upstream tag supplied' >&2; exit 1; }
+          echo "Building macOS DMGs for upstream $UPSTREAM_TAG"
+          echo "Release tag: $RELEASE_TAG"
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            brew_prefix: /opt/homebrew
+            arch_flags: ''
+          - runner: macos-15-intel
+            arch: x86_64
+            brew_prefix: /usr/local
+            arch_flags: '-arch x86_64'
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out build tooling
+        uses: actions/checkout@v4
+
+      - name: Install Homebrew dependencies
+        run: |
+          set -euo pipefail
+          brew update
+          brew install python@3.15 pygobject3 gtk+3 gtk-mac-integration \
+            libtorrent-rasterbar adwaita-icon-theme gettext
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare Deluge source
+        run: zsh scripts/prepare-source.sh "$GITHUB_WORKSPACE/deluge-src" "$UPSTREAM_TAG"
+
+      - name: Build Deluge.app
+        env:
+          BREW_PREFIX: ${{ matrix.brew_prefix }}
+          APP_ARCH_FLAGS: ${{ matrix.arch_flags }}
+        run: zsh build-app.sh "$GITHUB_WORKSPACE/dist/Deluge-${{ matrix.arch }}.app"
+
+      - name: Package DMG
+        env:
+          DMG: ${{ github.workspace }}/dist/Deluge-macOS-${{ matrix.arch }}.dmg
+        run: zsh package-dmg.sh "$GITHUB_WORKSPACE/dist/Deluge-${{ matrix.arch }}.app"
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: dmg-${{ matrix.arch }}
+          path: dist/Deluge-macOS-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download DMGs
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Generate checksums and release notes
+        run: |
+          set -euo pipefail
+          (cd artifacts/dmg-arm64 && shasum -a 256 Deluge-macOS-arm64.dmg) > artifacts/SHA256SUMS
+          (cd artifacts/dmg-x86_64 && shasum -a 256 Deluge-macOS-x86_64.dmg) >> artifacts/SHA256SUMS
+          cat artifacts/SHA256SUMS
+          cat > artifacts/RELEASE_NOTES.md <<EOF
+          # Deluge macOS build for upstream $UPSTREAM_TAG
+
+          Native Deluge .app builds for Apple Silicon and Intel. Requires macOS 15.0 or newer.
+          Python, GTK, GObject introspection, and libtorrent are bundled, so Homebrew is not needed.
+
+          Assets:
+          - \`Deluge-macOS-arm64.dmg\`
+          - \`Deluge-macOS-x86_64.dmg\`
+          - \`SHA256SUMS\`
+
+          These builds are ad-hoc signed and not notarized. For distribution, re-sign with a Developer ID and notarize.
+          EOF
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          assets=(
+            artifacts/dmg-arm64/Deluge-macOS-arm64.dmg
+            artifacts/dmg-x86_64/Deluge-macOS-x86_64.dmg
+            artifacts/SHA256SUMS
+          )
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+              --title "Deluge macOS build ($UPSTREAM_TAG)" \
+              --notes-file artifacts/RELEASE_NOTES.md
+          fi

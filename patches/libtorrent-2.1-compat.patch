@@ -1,0 +1,204 @@
+From a82bfb2c52c58db941406dc265288be66fbf1885 Mon Sep 17 00:00:00 2001
+From: biGdada <biGdada@mail.ru>
+Date: Wed, 25 Nov 2026 22:01:25 +0200
+Subject: [PATCH] [Core] Support libtorrent 2.1 session settings
+
+Libtorrent 2.1 removed several deprecated session settings, including ignore_resume_timestamps, and renamed the encryption level values. Filter unknown settings before passing them to libtorrent and resolve encryption levels by name so Deluge can start with libtorrent 2.1.
+---
+ deluge/core/core.py                     | 40 +++++++++++++++++++++----
+ deluge/core/preferencesmanager.py       | 28 +++++++++++++----
+ deluge/tests/test_core.py               | 21 ++++++++++++-
+ deluge/tests/test_preferencesmanager.py | 31 +++++++++++++++++++
+ 4 files changed, 108 insertions(+), 12 deletions(-)
+ create mode 100644 deluge/tests/test_preferencesmanager.py
+
+diff --git a/deluge/core/core.py b/deluge/core/core.py
+index 66392b6..5d5f153 100644
+--- a/deluge/core/core.py
++++ b/deluge/core/core.py
+@@ -105,6 +105,32 @@
+ DELUGE_VER = deluge.common.get_version()
+ 
+ 
++def filter_supported_session_settings(settings: dict) -> dict:
++    """Filter out session settings unknown to the installed libtorrent.
++
++    Libtorrent 2.1 removed several deprecated settings and raises KeyError
++    when they are passed to the session. Drop them so a newer libtorrent does
++    not prevent Deluge from starting.
++
++    Args:
++        settings: Session settings to filter.
++
++    Returns:
++        Session settings supported by libtorrent.
++    """
++    if not hasattr(lt, 'default_settings'):
++        return settings
++
++    default_settings = lt.default_settings()
++    unsupported = [key for key in settings if key not in default_settings]
++    if unsupported:
++        log.debug(
++            'Skipping unsupported libtorrent settings: %s',
++            ', '.join(sorted(unsupported)),
++        )
++    return {key: value for key, value in settings.items() if key in default_settings}
++
++
+ class Core(component.Component):
+     def __init__(
+         self, listen_interface=None, outgoing_interface=None, read_only_config_keys=None
+@@ -115,11 +141,13 @@ def __init__(
+         user_agent = f'Deluge/{DELUGE_VER} libtorrent/{LT_VERSION}'
+         peer_id = self._create_peer_id(DELUGE_VER)
+         log.debug('Starting session (peer_id: %s, user_agent: %s)', peer_id, user_agent)
+-        settings_pack = {
+-            'peer_fingerprint': peer_id,
+-            'user_agent': user_agent,
+-            'ignore_resume_timestamps': True,
+-        }
++        settings_pack = filter_supported_session_settings(
++            {
++                'peer_fingerprint': peer_id,
++                'user_agent': user_agent,
++                'ignore_resume_timestamps': True,
++            }
++        )
+         self.session = lt.session(settings_pack, flags=0)
+ 
+         # Load the settings, if available.
+@@ -243,7 +271,7 @@ def apply_session_settings(self, settings):
+         Args:
+             settings: A dict of lt session settings to apply.
+         """
+-        self.session.apply_settings(settings)
++        self.session.apply_settings(filter_supported_session_settings(settings))
+ 
+     @staticmethod
+     def _create_peer_id(version: str) -> str:
+diff --git a/deluge/core/preferencesmanager.py b/deluge/core/preferencesmanager.py
+index 32a98b9..1e0ff92 100644
+--- a/deluge/core/preferencesmanager.py
++++ b/deluge/core/preferencesmanager.py
+@@ -34,6 +34,28 @@
+ 
+ log = logging.getLogger(__name__)
+ 
++
++def get_enc_level_values() -> dict:
++    """Get the libtorrent encryption level values.
++
++    Returns:
++        A mapping of Deluge encryption levels to libtorrent values.
++    """
++    if hasattr(lt.enc_level, 'plaintext'):
++        return {
++            0: lt.enc_level.plaintext,
++            1: lt.enc_level.rc4,
++            2: lt.enc_level.both,
++        }
++    # libtorrent 2.1 renamed the encryption levels and changed their numeric
++    # values, so map them by name instead of by integer.
++    return {
++        0: lt.enc_level.pe_plaintext,
++        1: lt.enc_level.pe_rc4,
++        2: lt.enc_level.pe_both,
++    }
++
++
+ DEFAULT_PREFS = {
+     'send_info': False,
+     'info_sent': 0.0,
+@@ -331,11 +353,7 @@ def _on_set_enc_level(self, key, value):
+ 
+     def _on_set_encryption(self, key, value):
+         # Convert Deluge enc_level values to libtorrent enc_level values.
+-        pe_enc_level = {
+-            0: lt.enc_level.plaintext,
+-            1: lt.enc_level.rc4,
+-            2: lt.enc_level.both,
+-        }
++        pe_enc_level = get_enc_level_values()
+         self.core.apply_session_settings(
+             {
+                 'out_enc_policy': lt.enc_policy(self.config['enc_out_policy']),
+diff --git a/deluge/tests/test_core.py b/deluge/tests/test_core.py
+index 4076519..7143ee2 100644
+--- a/deluge/tests/test_core.py
++++ b/deluge/tests/test_core.py
+@@ -22,7 +22,8 @@
+ import deluge.core.torrent
+ from deluge._libtorrent import lt
+ from deluge.conftest import BaseTestCase
+-from deluge.core.core import Core
++from deluge.core import core as core_module
++from deluge.core.core import Core, filter_supported_session_settings
+ from deluge.core.rpcserver import RPCServer
+ from deluge.error import AddTorrentError, InvalidTorrentError
+ 
+@@ -77,6 +78,24 @@ def __init__(self):
+         )
+ 
+ 
++class TestSessionSettings:
++    def test_filter_supported_session_settings(self, monkeypatch):
++        monkeypatch.setattr(
++            core_module.lt, 'default_settings', lambda: {'connections_limit': 0}
++        )
++        settings = {'connections_limit': 10, 'cache_size': 512}
++
++        assert filter_supported_session_settings(settings) == {'connections_limit': 10}
++
++    def test_filter_supported_session_settings_without_default_settings(
++        self, monkeypatch
++    ):
++        monkeypatch.delattr(core_module.lt, 'default_settings', raising=False)
++        settings = {'connections_limit': 10, 'cache_size': 512}
++
++        assert filter_supported_session_settings(settings) == settings
++
++
+ class TestCore(BaseTestCase):
+     def set_up(self):
+         self.rpcserver = RPCServer(listen=False)
+diff --git a/deluge/tests/test_preferencesmanager.py b/deluge/tests/test_preferencesmanager.py
+new file mode 100644
+index 0000000..3b465e4
+--- /dev/null
++++ b/deluge/tests/test_preferencesmanager.py
+@@ -0,0 +1,31 @@
++#
++# This file is part of Deluge and is licensed under GNU General Public License 3.0, or later, with
++# the additional special exception to link portions of this program with the OpenSSL library.
++# See LICENSE for more details.
++#
++from types import SimpleNamespace
++
++from deluge.core import preferencesmanager
++from deluge.core.preferencesmanager import get_enc_level_values
++
++
++class TestEncryptionLevels:
++    def test_get_enc_level_values_legacy(self, monkeypatch):
++        monkeypatch.setattr(
++            preferencesmanager,
++            'lt',
++            SimpleNamespace(enc_level=SimpleNamespace(plaintext=4, rc4=5, both=6)),
++        )
++
++        assert get_enc_level_values() == {0: 4, 1: 5, 2: 6}
++
++    def test_get_enc_level_values_libtorrent_2_1(self, monkeypatch):
++        monkeypatch.setattr(
++            preferencesmanager,
++            'lt',
++            SimpleNamespace(
++                enc_level=SimpleNamespace(pe_plaintext=7, pe_rc4=8, pe_both=9)
++            ),
++        )
++
++        assert get_enc_level_values() == {0: 7, 1: 8, 2: 9}
+-- 
+2.47.1
+

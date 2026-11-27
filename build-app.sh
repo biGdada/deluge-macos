@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-SRC_DIR="$ROOT/deluge-src"
+SRC_DIR="${SRC_DIR:-$ROOT/deluge-src}"
 APP="${1:-$ROOT/dist/Deluge.app}"
 CONTENTS="$APP/Contents"
 RESOURCES="$CONTENTS/Resources"

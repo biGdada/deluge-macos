@@ -17,7 +17,10 @@ through a small compatibility shim.
 - `dist/Deluge-macOS-arm64.dmg` / `dist/Deluge-macOS-x86_64.dmg` — release artifacts
 - `dist/SHA256SUMS` — checksums for the release artifacts
 
-## Prerequisites
+## Build-time prerequisites
+
+These are only needed to **rebuild** the app. The released DMGs bundle the
+runtime, so the target Mac needs neither Homebrew nor Xcode.
 
 Homebrew dependencies:
 
@@ -174,6 +177,21 @@ shasum -a 256 -c dist/SHA256SUMS
 
 The app is ad-hoc signed. On another Mac, Gatekeeper may require Control-click
 → Open, or the app must be re-signed with a local ad-hoc identity.
+
+## Automatic upstream release builds
+
+Two GitHub Actions workflows keep this repo in sync with upstream releases:
+
+- `.github/workflows/check-upstream.yml` polls `deluge-torrent/deluge` every
+  six hours. When the latest upstream tag has no matching `macos-<tag>` release
+  here, it triggers the build workflow.
+- `.github/workflows/build-release.yml` builds ARM64 on `macos-15` and x86_64
+  on `macos-15-intel`, applies `patches/libtorrent-2.1-compat.patch` when the
+  source does not already contain the fix, packages both DMGs, and publishes
+  them with `SHA256SUMS` under a release named `macos-<tag>`.
+
+You can also start a build manually from the Actions tab with
+`workflow_dispatch` by supplying an upstream tag.
 
 ## Notes
 
