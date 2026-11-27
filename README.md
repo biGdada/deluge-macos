@@ -26,7 +26,7 @@ Homebrew dependencies:
 
 ```sh
 brew install python@3.15 pygobject3 gtk+3 gtk-mac-integration \
-  libtorrent-rasterbar adwaita-icon-theme gettext
+  libtorrent-rasterbar adwaita-icon-theme gettext dylibbundler
 ```
 
 Xcode command line tools are also required:
