@@ -190,6 +190,13 @@ Two GitHub Actions workflows keep this repo in sync with upstream releases:
   source does not already contain the fix, packages both DMGs, and publishes
   them with `SHA256SUMS` under a release named `macos-<tag>`.
 
+The Intel leg pins `homebrew/core` to `a266bdb1` (2026-08-27) through
+`scripts/install-brew-deps.sh`. Homebrew 7 no longer publishes new Intel macOS
+bottles, but that commit still has x86_64 Sequoia bottles on the CDN. It uses
+Python 3.14; the ARM64 leg continues to use current Homebrew formulas and
+Python 3.15. The source patch from the local PR branch is applied to either
+tag automatically.
+
 You can also start a build manually from the Actions tab with
 `workflow_dispatch` by supplying an upstream tag.
 

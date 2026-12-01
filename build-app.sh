@@ -59,10 +59,10 @@ cp "$SRC_DIR"/deluge/plugins/*.egg "$PY_SITE/deluge/plugins/"
 cp "$SRC_DIR"/deluge/plugins/*.egg "$RESOURCES/plugins/"
 cp "$SRC_DIR"/deluge/plugins/*.egg "$RESOURCES/source/deluge/plugins/"
 
-grep -rlF "$VENV/bin/python3.15" "$VENV/bin" 2>/dev/null | while read -r script; do
-  sed -i '' "s|$VENV/bin/python3.15|$PYTHON_BIN|g" "$script"
+grep -rlF "$VENV/bin/$PY_DIR" "$VENV/bin" 2>/dev/null | while read -r script; do
+  sed -i '' "s|$VENV/bin/$PY_DIR|$PYTHON_BIN|g" "$script"
 done
-rm -f "$VENV/bin/python" "$VENV/bin/python3" "$VENV/bin/python3.15"
+rm -f "$VENV/bin/python" "$VENV/bin/python3" "$VENV/bin/$PY_DIR"
 
 VERSION="$("$PYTHON_BIN" -c "import sys; sys.path.insert(0, '$PY_SITE'); from importlib.metadata import version; print(version('Deluge'))")"
 YEAR="$(date +%Y)"
