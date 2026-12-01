@@ -15,6 +15,24 @@ fi
 # FinderInfo and other xattrs before signing; codesign rejects them on Mach-O.
 # Make every entry owner-writable first: bundled Python/typelib files are often
 # mode 444, which prevents users from clearing quarantine with xattr -dr.
+
+# codesign --strict can fail on symlinks whose targets are outside the sealed
+# bundle or missing. Keep valid in-bundle aliases such as
+# Python.framework/Versions/Current, materialize links that point at a real
+# file outside the app, and drop anything broken.
+while IFS= read -r -d '' link; do
+  target="$(realpath "$link" 2>/dev/null || true)"
+  if [[ -n "$target" && "$target" == "$APP/"* && -e "$target" ]]; then
+    continue
+  fi
+  if [[ -n "$target" && -f "$target" ]]; then
+    rm -f "$link"
+    cp -L "$target" "$link"
+  else
+    rm -f "$link"
+  fi
+done < <(find "$APP" -type l -print0)
+
 find "$APP" -exec chmod u+w {} + 2>/dev/null || true
 find "$APP" -exec xattr -c {} + 2>/dev/null || true
 xattr -d com.apple.FinderInfo "$APP" 2>/dev/null || true
