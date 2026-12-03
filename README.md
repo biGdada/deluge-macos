@@ -180,7 +180,7 @@ The app is ad-hoc signed. On another Mac, Gatekeeper may require Control-click
 
 ## Automatic upstream release builds
 
-Two GitHub Actions workflows keep this repo in sync with upstream releases:
+GitHub Actions workflows keep this repo in sync with upstream releases:
 
 - `.github/workflows/check-upstream.yml` polls `deluge-torrent/deluge` on the
   first of each month. When the latest upstream tag has no matching
@@ -189,6 +189,9 @@ Two GitHub Actions workflows keep this repo in sync with upstream releases:
   on `macos-15-intel`, applies `patches/libtorrent-2.1-compat.patch` when the
   source does not already contain the fix, packages both DMGs, and publishes
   them with `SHA256SUMS` under a release named `macos-<tag>`.
+- `.github/workflows/keepalive.yml` runs weekly and creates an empty commit
+  only when the previous keepalive commit is more than 45 days old. This keeps
+  GitHub from disabling the scheduled release check after 60 days of inactivity.
 
 The Intel leg pins `homebrew/core` to `a266bdb1` (2026-08-27) through
 `scripts/install-brew-deps.sh`. Homebrew 7 no longer publishes new Intel macOS
