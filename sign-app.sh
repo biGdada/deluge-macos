@@ -19,10 +19,12 @@ fi
 # codesign --strict can fail on symlinks whose targets are outside the sealed
 # bundle or missing. Keep valid in-bundle aliases such as
 # Python.framework/Versions/Current, materialize links that point at a real
-# file outside the app, and drop anything broken.
+# file outside the app, and drop anything broken. realpath canonicalizes /var
+# to /private/var, so canonicalize the app root too before comparing paths.
+app_real="$(realpath "$APP")"
 while IFS= read -r -d '' link; do
   target="$(realpath "$link" 2>/dev/null || true)"
-  if [[ -n "$target" && "$target" == "$APP/"* && -e "$target" ]]; then
+  if [[ -n "$target" && "$target" == "$app_real/"* && -e "$target" ]]; then
     continue
   fi
   if [[ -n "$target" && -f "$target" ]]; then
