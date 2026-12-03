@@ -2,7 +2,8 @@ name: Check upstream Deluge tags
 
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    # First of the month at 03:17 UTC. Upstream releases are infrequent.
+    - cron: '17 3 1 * *'
   workflow_dispatch:
 
 permissions:

@@ -182,9 +182,9 @@ The app is ad-hoc signed. On another Mac, Gatekeeper may require Control-click
 
 Two GitHub Actions workflows keep this repo in sync with upstream releases:
 
-- `.github/workflows/check-upstream.yml` polls `deluge-torrent/deluge` every
-  six hours. When the latest upstream tag has no matching `macos-<tag>` release
-  here, it triggers the build workflow.
+- `.github/workflows/check-upstream.yml` polls `deluge-torrent/deluge` on the
+  first of each month. When the latest upstream tag has no matching
+  `macos-<tag>` release here, it triggers the build workflow.
 - `.github/workflows/build-release.yml` builds ARM64 on `macos-15` and x86_64
   on `macos-15-intel`, applies `patches/libtorrent-2.1-compat.patch` when the
   source does not already contain the fix, packages both DMGs, and publishes
